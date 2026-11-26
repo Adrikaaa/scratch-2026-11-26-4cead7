@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spotify to YouTube</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --text: #1a1a1a; --muted: #6b6b6b; --line: #e4e2dd;
+    --accent: #e0322b; --accent-text: #fff; --good: #1d8a4e; --warn: #b8730a; --input: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121212; --card: #1c1c1c; --text: #ededed; --muted: #9a9a9a; --line: #2e2e2e;
+            --accent: #ff4b42; --good: #4cc483; --warn: #e5a53a; --input: #232323; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 16px 80px; }
+  h1 { font-size: clamp(28px, 6vw, 40px); margin: 0 0 6px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  form { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type=url] { flex: 1 1 320px; padding: 14px 16px; font-size: 16px; border-radius: 12px;
+         border: 1px solid var(--line); background: var(--input); color: var(--text); min-width: 0; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { padding: 14px 22px; font-size: 16px; font-weight: 600; border: 0; border-radius: 12px;
+           background: var(--accent); color: var(--accent-text); cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line);
+                 padding: 6px 12px; font-size: 13px; font-weight: 500; }
+  .status { margin: 20px 0; color: var(--muted); min-height: 24px; }
+  .status.error { color: var(--accent); }
+  .result { display: none; }
+  .head { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+  .head h2 { margin: 0 0 4px; font-size: 22px; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .links a { text-decoration: none; background: var(--accent); color: var(--accent-text);
+             padding: 10px 16px; border-radius: 10px; font-weight: 600; }
+  .hint { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+  ol { list-style: none; padding: 0; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  li { padding: 12px 16px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; }
+  li:first-child { border-top: 0; }
+  .n { color: var(--muted); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+  .t { min-width: 0; }
+  .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .t small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t small a { color: inherit; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .ok { background: var(--good); } .meh { background: var(--warn); } .none { background: var(--accent); }
+  .alts { grid-column: 2 / 4; display: none; flex-direction: column; gap: 4px; }
+  .alts.open { display: flex; }
+  .alts button { text-align: left; background: var(--input); color: var(--text); border: 1px solid var(--line);
+                 font-size: 14px; font-weight: 400; padding: 8px 10px; }
+  .alts input { padding: 8px 10px; font-size: 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--input); color: var(--text); }
+  .modes { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 12px; color: var(--muted); font-size: 15px; }
+  .modes label { cursor: pointer; display: flex; align-items: center; gap: 6px; }
+  .modes input { accent-color: var(--accent); }
+  .save { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .save button { width: 100%; }
+  .save .hint { margin-top: 8px; }
+  .save .hint a { color: var(--accent); font-weight: 600; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 10px; overflow: hidden; }
+  .bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .links a.small { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Spotify → YouTube</h1>
+  <p class="sub">Paste a public Spotify playlist, album or song link to get the same music as a YouTube playlist. No sign-in needed.</p>
+
+  <form id="f">
+    <input type="url" id="url" required placeholder="https://open.spotify.com/playlist/…" aria-label="Spotify link">
+    <button id="go">Convert</button>
+  </form>
+  <div class="modes" role="radiogroup" aria-label="What to find on YouTube">
+    <label><input type="radio" name="mode" value="video" checked> 🎬 Music videos (video + audio)</label>
+    <label><input type="radio" name="mode" value="audio"> 🎧 Audio only</label>
+  </div>
+  <div class="status" id="status" role="status"></div>
+
+  <section class="result" id="result">
+    <div class="head">
+      <h2 id="pname"></h2>
+      <div id="pmeta" class="sub" style="margin:0"></div>
+      <div class="save" id="saveBox">
+        <button id="save" type="button">＋ Save full playlist to my YouTube</button>
+        <div class="hint" id="saveStatus">Creates one playlist on your YouTube account with every song. Sign in with Google when asked.</div>
+        <div class="bar" id="bar" hidden><div id="barFill"></div></div>
+      </div>
+      <p class="hint" style="margin-top:16px"><b>No sign-in?</b> Play right away (YouTube allows max 50 songs per quick link):</p>
+      <div class="links" id="links"></div>
+      <p class="hint">A song that looks wrong can be swapped with <b>Fix</b>.</p>
+    </div>
+    <ol id="list"></ol>
+  </section>
+
+  <footer>Song matches come from YouTube Music search. Private Spotify playlists can't be read.</footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let matches = [], playlistName = "", mode = "video", googleClientId = "";
+
+fetch("/api/config").then((r) => r.json()).then((c) => {
+  googleClientId = c.google_client_id;
+  if (googleClientId) {
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+    document.head.appendChild(s);
+  }
+});
+
+const fmt = (s) => s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+$("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("go").disabled = true;
+  $("result").style.display = "none";
+  mode = document.querySelector("input[name=mode]:checked").value;
+  setStatus(`Finding your songs on YouTube… (about ${mode === "video" ? 30 : 15} seconds for 50 songs)`);
+  try {
+    const r = await fetch("/api/convert", { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ url: $("url").value, mode }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || "Conversion failed");
+    matches = data.matches;
+    playlistName = data.name;
+    $("pname").textContent = data.name;
+    $("save").disabled = false;
+    $("bar").hidden = true;
+    $("saveStatus").innerHTML = googleClientId
+      ? "Creates one playlist on your YouTube account with every song. Sign in with Google when asked."
+      : "Saving to YouTube isn't set up on this server yet (needs GOOGLE_CLIENT_ID).";
+    $("save").disabled = !googleClientId;
+    renderLinks(data.links);
+    renderList();
+    setStatus("");
+    $("result").style.display = "block";
+  } catch (err) {
+    setStatus(err.message, true);
+  } finally {
+    $("go").disabled = false;
+  }
+});
+
+function setStatus(msg, isErr = false) { $("status").textContent = msg; $("status").className = "status" + (isErr ? " error" : ""); }
+
+function renderLinks(links) {
+  $("links").innerHTML = links.map((l, i) =>
+    `<a class="small" href="${esc(l)}" target="_blank" rel="noopener">▶ Play${links.length > 1 ? ` part ${i + 1} (songs ${i * 50 + 1}–${Math.min((i + 1) * 50, matches.filter((m) => m.video_id).length)})` : " on YouTube"}</a>`).join("");
+  const found = matches.filter((m) => m.video_id).length;
+  const unsure = matches.filter((m) => m.video_id && m.confidence < 0.7).length;
+  $("pmeta").textContent = `${found} of ${matches.length} songs found` + (unsure ? ` · ${unsure} to double-check` : "");
+}
+
+function renderList() {
+  $("list").innerHTML = matches.map((m, i) => {
+    const cls = !m.video_id ? "none" : m.confidence >= 0.7 ? "ok" : "meh";
+    const yt = m.video_id
+      ? `<a href="https://www.youtube.com/watch?v=${esc(m.video_id)}" target="_blank" rel="noopener">${esc(m.yt_title)} · ${esc(m.yt_artists)}</a> ${fmt(m.yt_duration_s)}`
+      : "Not found";
+    return `<li>
+      <span class="n">${i + 1}</span>
+      <div class="t"><b>${esc(m.track.title)}</b><small>${esc(m.track.artists)}</small>
+        <small><span class="dot ${cls}"></span>${yt}</small></div>
+      <button class="ghost" data-fix="${i}">Fix</button>
+      <div class="alts" id="alts-${i}"></div>
+    </li>`;
+  }).join("");
+}
+
+$("list").addEventListener("click", async (e) => {
+  const fix = e.target.closest("[data-fix]");
+  const pick = e.target.closest("[data-pick]");
+  if (fix) openAlts(+fix.dataset.fix);
+  if (pick) {
+    const [i, j] = pick.dataset.pick.split(":").map(Number);
+    const a = window._alts[i][j];
+    Object.assign(matches[i], { video_id: a.video_id, yt_title: a.title, yt_artists: a.artists,
+                                yt_duration_s: a.duration_s, confidence: 1 });
+    const r = await fetch("/api/links", { method: "POST", headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify({ video_ids: matches.map((m) => m.video_id).filter(Boolean) }) });
+    renderLinks((await r.json()).links);
+    renderList();
+  }
+});
+
+// ---- Save the full playlist to the user's YouTube account (YouTube Data API, user's own token)
+$("save").addEventListener("click", () => {
+  if (!window.google?.accounts?.oauth2) { $("saveStatus").textContent = "Google sign-in is still loading, try again in a second."; return; }
+  google.accounts.oauth2.initTokenClient({
+    client_id: googleClientId,
+    scope: "https://www.googleapis.com/auth/youtube",
+    callback: (resp) => resp.error ? $("saveStatus").textContent = "Sign-in was cancelled." : saveToYouTube(resp.access_token),
+  }).requestAccessToken();
+});
+
+async function yt(path, token, body) {
+  const r = await fetch("https://www.googleapis.com/youtube/v3/" + path, {
+    method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) {
+    const reason = data.error?.errors?.[0]?.reason || "";
+    if (reason === "quotaExceeded") throw new Error("YouTube's daily limit for this app is used up. Please try again tomorrow, or use the Play links below.");
+    if (reason === "youtubeSignupRequired") throw new Error("This Google account has no YouTube channel yet. Create one on youtube.com, then try again.");
+    throw new Error(data.error?.message || "YouTube refused the request");
+  }
+  return data;
+}
+
+async function saveToYouTube(token) {
+  const ids = matches.map((m) => m.video_id).filter(Boolean);
+  $("save").disabled = true;
+  $("bar").hidden = false;
+  try {
+    $("saveStatus").textContent = "Creating playlist…";
+    const pl = await yt("playlists?part=snippet,status", token, {
+      snippet: { title: playlistName.slice(0, 150), description: "Converted from Spotify" },
+      status: { privacyStatus: "private" } });
+    let failed = 0;
+    for (let i = 0; i < ids.length; i++) {
+      $("saveStatus").textContent = `Adding songs… ${i + 1} of ${ids.length}`;
+      $("barFill").style.width = `${((i + 1) / ids.length) * 100}%`;
+      try {
+        await yt("playlistItems?part=snippet", token, {
+          snippet: { playlistId: pl.id, resourceId: { kind: "youtube#video", videoId: ids[i] } } });
+      } catch (err) {
+        if (/daily limit/.test(err.message)) throw err;
+        failed++;  // e.g. video removed or blocked in a region
+      }
+    }
+    const url = "https://www.youtube.com/playlist?list=" + pl.id;
+    $("saveStatus").innerHTML = `✅ Saved ${ids.length - failed} songs (private playlist). <a href="${url}" target="_blank" rel="noopener">Open it on YouTube</a>` +
+      (failed ? ` · ${failed} couldn't be added` : "");
+  } catch (err) {
+    $("saveStatus").textContent = err.message;
+    $("save").disabled = false;
+  }
+}
+
+window._alts = {};
+async function openAlts(i, q) {
+  const box = $("alts-" + i);
+  if (box.classList.contains("open") && q === undefined) { box.classList.remove("open"); return; }
+  const m = matches[i];
+  q = q ?? `${m.track.title} ${m.track.artists.split(",")[0]}`;
+  box.classList.add("open");
+  box.innerHTML = "<small>Searching…</small>";
+  const res = await (await fetch(`/api/search?mode=${mode}&q=` + encodeURIComponent(q))).json();
+  window._alts[i] = res;
+  box.innerHTML = `<input value="${esc(q)}" aria-label="Search YouTube" data-search="${i}">` +
+    res.map((a, j) => `<button data-pick="${i}:${j}">${esc(a.title)} · ${esc(a.artists)} <span style="opacity:.6">${fmt(a.duration_s)}</span></button>`).join("");
+  box.querySelector("input").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); openAlts(i, ev.target.value); }
+  });
+}
+</script>
+</body>
+</html>
