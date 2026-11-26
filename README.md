@@ -41,7 +41,21 @@ Quick links are capped at 50 songs by YouTube. To create one real playlist with 
 Quota: 10,000 units/day free; each song added costs 50 → ~200 songs/day across all users.
 Request a quota increase from Google once people use it.
 
+## YouTube → Spotify
+Paste a public YouTube / YouTube Music playlist. Each video is identified (via YouTube Music)
+as a clean song + artist, then searched on Spotify. Compilation/jukebox videos (>15 min) are skipped.
+Result: **Copy all Spotify song links** → in the Spotify desktop app, open a playlist, click the
+song list and press Ctrl+V to add them all.
+
+Needs free Spotify API keys (developer.spotify.com → Create app):
+```powershell
+$env:SPOTIFY_CLIENT_ID = "..."
+$env:SPOTIFY_CLIENT_SECRET = "..."
+```
+CLI: `.venv\Scripts\python yt2spotify.py <youtube playlist url>`
+
 ## Files
-- `converter.py` – all the logic
+- `converter.py` – Spotify → YouTube logic
+- `yt2spotify.py` – YouTube → Spotify logic
 - `app.py` – FastAPI web server
 - `static/index.html` – the page

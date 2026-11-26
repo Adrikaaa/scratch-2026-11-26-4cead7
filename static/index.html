@@ -62,16 +62,23 @@
   .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 10px; overflow: hidden; }
   .bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
   .links a.small { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  .tabs { display: inline-flex; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-bottom: 20px; flex-wrap: wrap; }
+  .tab { background: transparent; color: var(--muted); padding: 8px 14px; font-size: 14px; border-radius: 9px; }
+  .tab.on { background: var(--text); color: var(--bg); }
   footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Spotify → YouTube</h1>
-  <p class="sub">Paste a public Spotify playlist, album or song link to get the same music as a YouTube playlist. No sign-in needed.</p>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" class="tab on" data-dir="s2y" aria-selected="true">Spotify → YouTube</button>
+    <button type="button" role="tab" class="tab" data-dir="y2s" aria-selected="false">YouTube → Spotify</button>
+  </div>
+  <h1 id="title">Spotify → YouTube</h1>
+  <p class="sub" id="lead">Paste a public Spotify playlist, album or song link to get the same music as a YouTube playlist. No sign-in needed.</p>
 
   <form id="f">
-    <input type="url" id="url" required placeholder="https://open.spotify.com/playlist/…" aria-label="Spotify link">
+    <input type="url" id="url" required placeholder="https://open.spotify.com/playlist/…" aria-label="Playlist link">
     <button id="go">Convert</button>
   </form>
   <div class="modes" role="radiogroup" aria-label="What to find on YouTube">
@@ -96,7 +103,21 @@
     <ol id="list"></ol>
   </section>
 
-  <footer>Song matches come from YouTube Music search. Private Spotify playlists can't be read.</footer>
+  <section class="result" id="result2">
+    <div class="head">
+      <h2 id="pname2"></h2>
+      <div id="pmeta2" class="sub" style="margin:0"></div>
+      <div class="save">
+        <button id="copy" type="button">📋 Copy all Spotify song links</button>
+        <div class="hint">Then open the <b>Spotify desktop app</b> → create a playlist → click inside its (empty) song list → press <b>Ctrl+V</b>
+          (Cmd+V on Mac). All songs are added at once.</div>
+      </div>
+      <p class="hint">A song that looks wrong can be swapped with <b>Fix</b>. Long “jukebox” videos are skipped because they hold many songs.</p>
+    </div>
+    <ol id="list2"></ol>
+  </section>
+
+  <footer id="foot">Song matches come from YouTube Music search. Private Spotify playlists can't be read.</footer>
 </main>
 
 <script>
@@ -115,8 +136,96 @@ fetch("/api/config").then((r) => r.json()).then((c) => {
 const fmt = (s) => s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// ---- direction tabs
+let dir = "s2y", spotifyReady = false, sp = [];
+fetch("/api/config").then((r) => r.json()).then((c) => { spotifyReady = c.spotify_ready; });
+const TEXT = {
+  s2y: { title: "Spotify → YouTube", lead: "Paste a public Spotify playlist, album or song link to get the same music as a YouTube playlist. No sign-in needed.",
+         ph: "https://open.spotify.com/playlist/…", foot: "Song matches come from YouTube search. Private Spotify playlists can't be read." },
+  y2s: { title: "YouTube → Spotify", lead: "Paste a public YouTube or YouTube Music playlist link to find the same songs on Spotify.",
+         ph: "https://www.youtube.com/playlist?list=…", foot: "Song matches come from Spotify search. Private YouTube playlists can't be read." },
+};
+document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
+  dir = b.dataset.dir;
+  document.querySelectorAll(".tab").forEach((t) => { t.classList.toggle("on", t === b); t.setAttribute("aria-selected", t === b); });
+  const t = TEXT[dir];
+  $("title").textContent = t.title; $("lead").textContent = t.lead; $("url").placeholder = t.ph; $("foot").textContent = t.foot;
+  document.querySelector(".modes").style.display = dir === "s2y" ? "" : "none";
+  $("result").style.display = "none"; $("result2").style.display = "none"; setStatus("");
+}));
+
+async function runY2S() {
+  $("result2").style.display = "none";
+  if (!spotifyReady) { setStatus("Spotify search isn't set up on this server yet (needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET).", true); return; }
+  setStatus("Finding your songs on Spotify… (about 20 seconds for 50 songs)");
+  const r = await fetch("/api/yt2spotify", { method: "POST", headers: { "Content-Type": "application/json" },
+                                             body: JSON.stringify({ url: $("url").value }) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.detail || "Conversion failed");
+  sp = data.matches;
+  $("pname2").textContent = data.name;
+  renderY2S();
+  setStatus("");
+  $("result2").style.display = "block";
+}
+
+function renderY2S() {
+  const found = sp.filter((m) => m.track_id).length;
+  const unsure = sp.filter((m) => m.track_id && m.confidence < 0.7).length;
+  $("pmeta2").textContent = `${found} of ${sp.length} songs found on Spotify` + (unsure ? ` · ${unsure} to double-check` : "");
+  $("copy").textContent = `📋 Copy all ${found} Spotify song links`;
+  $("list2").innerHTML = sp.map((m, i) => {
+    const cls = !m.track_id ? "none" : m.confidence >= 0.7 ? "ok" : "meh";
+    const res = m.track_id
+      ? `<a href="https://open.spotify.com/track/${esc(m.track_id)}" target="_blank" rel="noopener">${esc(m.sp_title)} · ${esc(m.sp_artists)}</a> ${fmt(m.sp_duration_s)}`
+      : (m.item.song ? "Not found" : "Skipped (compilation video)");
+    return `<li><span class="n">${i + 1}</span>
+      <div class="t"><b>${esc(m.item.raw_title)}</b><small><span class="dot ${cls}"></span>${res}</small></div>
+      <button class="ghost" data-spfix="${i}">Fix</button>
+      <div class="alts" id="spalts-${i}"></div></li>`;
+  }).join("");
+}
+
+$("copy").addEventListener("click", async () => {
+  const text = sp.filter((m) => m.track_id).map((m) => "https://open.spotify.com/track/" + m.track_id).join("\n");
+  try { await navigator.clipboard.writeText(text); $("copy").textContent = "✅ Copied! Now paste into a Spotify playlist"; }
+  catch { prompt("Copy these links:", text); }
+});
+
+window._spalts = {};
+async function openSpAlts(i, q) {
+  const box = $("spalts-" + i);
+  if (box.classList.contains("open") && q === undefined) { box.classList.remove("open"); return; }
+  const m = sp[i];
+  q = q ?? `${m.item.song || m.item.raw_title} ${m.item.artists.split(",")[0]}`.trim();
+  box.classList.add("open");
+  box.innerHTML = "<small>Searching…</small>";
+  const r = await fetch("/api/spsearch?q=" + encodeURIComponent(q));
+  const res = r.ok ? await r.json() : [];
+  window._spalts[i] = res;
+  box.innerHTML = `<input value="${esc(q)}" aria-label="Search Spotify">` +
+    res.map((a, j) => `<button data-sppick="${i}:${j}">${esc(a.title)} · ${esc(a.artists)} <span style="opacity:.6">${fmt(a.duration_s)}</span></button>`).join("");
+  box.querySelector("input").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); openSpAlts(i, ev.target.value); }
+  });
+}
+$("list2").addEventListener("click", (e) => {
+  const fix = e.target.closest("[data-spfix]"), pick = e.target.closest("[data-sppick]");
+  if (fix) openSpAlts(+fix.dataset.spfix);
+  if (pick) {
+    const [i, j] = pick.dataset.sppick.split(":").map(Number), a = window._spalts[i][j];
+    Object.assign(sp[i], { track_id: a.track_id, sp_title: a.title, sp_artists: a.artists, sp_duration_s: a.duration_s, confidence: 1 });
+    renderY2S();
+  }
+});
+
 $("f").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (dir === "y2s") {
+    $("go").disabled = true;
+    try { await runY2S(); } catch (err) { setStatus(err.message, true); } finally { $("go").disabled = false; }
+    return;
+  }
   $("go").disabled = true;
   $("result").style.display = "none";
   mode = document.querySelector("input[name=mode]:checked").value;

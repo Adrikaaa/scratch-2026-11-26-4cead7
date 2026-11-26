@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 import converter
+import yt2spotify
 
 app = FastAPI(title="Spotify to YouTube")
 STATIC = Path(__file__).parent / "static"
@@ -41,7 +42,28 @@ async def convert(body: ConvertIn):
 @app.get("/api/config")
 def config():
     # Google OAuth client ID (public, safe to expose). Enables "Save to my YouTube".
-    return {"google_client_id": os.getenv("GOOGLE_CLIENT_ID", "")}
+    return {"google_client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
+            "spotify_ready": yt2spotify.spotify_configured()}
+
+
+@app.post("/api/yt2spotify")
+async def yt_to_spotify(body: ConvertIn):
+    try:
+        return await run_in_threadpool(yt2spotify.convert, body.url)
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Something went wrong: {e}")
+
+
+@app.get("/api/spsearch")
+async def sp_search(q: str):
+    try:
+        res = await run_in_threadpool(yt2spotify.spotify_search, q, 8)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    return [{"track_id": t["id"], "title": t["name"], "artists": ", ".join(a["name"] for a in t["artists"]),
+             "duration_s": round(t.get("duration_ms", 0) / 1000)} for t in res]
 
 
 @app.get("/api/search")
