@@ -91,7 +91,7 @@ def identify(t: dict) -> YTItem:
             s = max(s, 0.9)
         if s > best_s:
             best, best_s = r, s
-    if best and best_s >= 0.5:
+    if best and best_s >= 0.75:
         return YTItem(t["videoId"], raw, dur, best["title"],
                       ", ".join(a["name"] for a in best.get("artists") or []))
     return YTItem(t["videoId"], raw, dur, query, "")
